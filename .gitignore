@@ -1,0 +1,10 @@
+bin/
+*.zip
+arcane-mcp
+bin-linux-amd64
+.gocache/
+.gomodcache/
+.gopath/
+release/*/bin/
+.DS_Store
+dist/

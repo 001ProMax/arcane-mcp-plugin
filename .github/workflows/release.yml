@@ -1,0 +1,125 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        target:
+          - linux-386
+          - linux-amd64
+          - linux-arm
+          - linux-arm64
+          - linux-riscv64
+          - darwin-amd64
+          - darwin-arm64
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      - uses: ./.github/actions/install-arcane-cli
+
+      - name: Resolve version from tag
+        id: meta
+        run: |
+          set -eu
+          version="${GITHUB_REF_NAME#v}"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "ARCANE_PLUGIN_VERSION=$version" >> "$GITHUB_ENV"
+
+      - name: Build ${{ matrix.target }} package
+        run: |
+          set -eu
+          mkdir -p out
+          arcane-cli plugin build . --target "${{ matrix.target }}" \
+            -o "out/arcane-mcp-${{ matrix.target }}-${{ steps.meta.outputs.version }}.zip"
+
+      - name: Upload package
+        uses: actions/upload-artifact@v4
+        with:
+          name: pkg-${{ matrix.target }}
+          path: out/*.zip
+          if-no-files-found: error
+
+  bundle:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      - uses: ./.github/actions/install-arcane-cli
+
+      - name: Resolve version from tag
+        id: meta
+        run: |
+          set -eu
+          version="${GITHUB_REF_NAME#v}"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "ARCANE_PLUGIN_VERSION=$version" >> "$GITHUB_ENV"
+
+      - name: Build combined package + index.json
+        run: |
+          set -eu
+          mkdir -p out
+          arcane-cli plugin build . \
+            --target linux-386 --target linux-amd64 --target linux-arm \
+            --target linux-arm64 --target linux-riscv64 \
+            --target darwin-amd64 --target darwin-arm64 --index \
+            -o "out/arcane-mcp-${{ steps.meta.outputs.version }}.zip"
+
+      - name: Upload registry bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: registry-bundle
+          path: out
+          if-no-files-found: error
+
+  publish:
+    needs: [build, bundle]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download packages
+        uses: actions/download-artifact@v4
+        with:
+          path: release
+          merge-multiple: true
+
+      - name: Show release files
+        run: ls -l release
+
+      - name: Publish release
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: ${{ github.ref_name }}
+          prerelease: false
+          make_latest: true
+          generate_release_notes: false
+          body: |
+            Native Arcane v3 plugin that exposes the instance's OpenAPI operations as MCP tools over Streamable HTTP.
+
+            - `dynamic` (default): `arcane_find_action` and `arcane_execute_action`.
+            - `meta`: one tool per API domain.
+            - `individual`: one tool per API operation.
+
+            **Remote install (plugin registry):** add this repository as a plugin registry in Arcane (Manage Registries -> Add Registry -> `https://github.com/001ProMax/arcane-mcp-plugin`). Arcane reads `index.json` from the latest release and installs the right binary for the host from the combined `arcane-mcp-<version>.zip`. Approve `/mcp` as a public route during installation.
+
+            Per-platform archives (`arcane-mcp-<target>-<version>.zip`) are also attached for manual upload, and `index.json` + the combined `arcane-mcp-<version>.zip` enable the registry.
+          files: |
+            release/*.zip
+            release/index.json

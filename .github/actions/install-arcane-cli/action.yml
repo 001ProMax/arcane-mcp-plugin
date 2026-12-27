@@ -1,0 +1,25 @@
+name: Install latest arcane-cli
+description: Download the latest Arcane release CLI (checksum-verified) and add it to PATH.
+runs:
+  using: composite
+  steps:
+    - name: Download and verify arcane-cli
+      shell: bash
+      run: |
+        set -eu
+        latest="$(curl -fsSL -o /dev/null -w '%{url_effective}' https://github.com/getarcaneapp/arcane/releases/latest)"
+        tag="${latest##*/}"
+        version="${tag#v}"
+        base="https://github.com/getarcaneapp/arcane/releases/download/${tag}"
+        asset="arcane-cli_linux_amd64.tar.gz"
+        curl -fsSL -o /tmp/acli.tgz "$base/$asset"
+        curl -fsSL -o /tmp/acli.sums "$base/arcane_${version}_checksums.txt"
+        expected="$(awk -v a="$asset" '$2 ~ a"$" {print $1}' /tmp/acli.sums | head -1)"
+        actual="$(sha256sum /tmp/acli.tgz | awk '{print $1}')"
+        if [ -z "$expected" ] || [ "$expected" != "$actual" ]; then
+          echo "arcane-cli checksum mismatch (${tag}/${asset})" >&2
+          exit 1
+        fi
+        mkdir -p "$RUNNER_TEMP/acli"
+        tar -xzf /tmp/acli.tgz -C "$RUNNER_TEMP/acli"
+        echo "$RUNNER_TEMP/acli" >> "$GITHUB_PATH"
