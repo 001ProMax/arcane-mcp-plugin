@@ -60,8 +60,14 @@ func Call(ctx context.Context, base, apiKey string, op openapi.Operation, args m
 		return nil, 0, "", errors.New("missing required path parameter")
 	}
 
+	// operationPath is already escaped. Path must hold the decoded form and
+	// RawPath the escaped one, or URL.String escapes the values a second time.
 	endpoint := *baseURL
-	endpoint.Path = strings.TrimRight(baseURL.Path, "/") + strings.TrimRight(op.BasePath, "/") + "/" + strings.TrimLeft(operationPath, "/")
+	endpoint.RawPath = strings.TrimRight(baseURL.EscapedPath(), "/") + strings.TrimRight(op.BasePath, "/") + "/" + strings.TrimLeft(operationPath, "/")
+	endpoint.Path, err = url.PathUnescape(endpoint.RawPath)
+	if err != nil {
+		return nil, 0, "", fmt.Errorf("invalid request path: %w", err)
+	}
 	endpoint.RawQuery = query.Encode()
 
 	body, bodyContentType, err := encodeBody(op, args)
